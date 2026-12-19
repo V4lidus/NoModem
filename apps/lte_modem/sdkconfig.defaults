@@ -1,0 +1,6 @@
+# lte_modem: this app's own settings, on top of components/lte_netif/sdkconfig.lte.
+# one factory image that fills the flash (partitions.csv, as the lab firmware)
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+# The host's packets pass through; the board itself opens no sockets.
+CONFIG_LWIP_MAX_SOCKETS=1

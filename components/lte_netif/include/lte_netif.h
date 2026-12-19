@@ -48,7 +48,7 @@ struct lte_event_connected {
 };
 
 struct lte_event_disconnected {
-	lte_ue_err_t reason;	/* LTE_UE_OK: a link that had an address ended (its time or its 20 packets were used
+	lte_ue_err_t reason;	/* LTE_UE_OK: a link that had an address ended (its time or its packet slots were used
 				 * up, the tower was lost, or stop was asked). LTE_UE_ERR_NO_ANSWER with had_ip: the
 				 * link had an address but brought nothing down, and the library gave it up (the
 				 * settings' dead_link_s). Any other value: the sign-in failed, and
@@ -147,6 +147,22 @@ struct lte_netif_stats {
 	uint16_t silent;	/* links given up by the silent-link watch (the settings' dead_link_s) */
 };
 void lte_netif_stats(struct lte_netif_stats *out);
+
+/* Pass-through (a modem for another host, components/lte_modem): the link's IPv4 packets bypass lwIP. The
+ * interface still signs in, retries and posts every event above (LTE_EVENT_CONNECTED gives the address and DNS
+ * server to hand on); lwIP's own output on it is dropped. */
+
+/* Downlink packet on the radio task: copy it and return at once (never block). Bytes valid during the call only. */
+typedef void (*lte_netif_tap_fn)(void *arg, const uint8_t *ip, size_t size);
+
+/* Set (or with NULL clear) the tap; after lte_netif_create, before lte_netif_start. ESP_ERR_INVALID_STATE: no
+ * interface yet, or the library runs. */
+esp_err_t lte_netif_set_tap(lte_netif_tap_fn tap, void *arg);
+
+/* Queue one IPv4 packet (at most LTE_UE_HOLD_MTU bytes) for the uplink, from one task only (core 0). ESP_OK also
+ * when it is dropped because no link is up (as on a lossy link); ESP_ERR_NO_MEM: the queue is full;
+ * ESP_ERR_INVALID_SIZE: too big; ESP_ERR_INVALID_STATE: no tap set. */
+esp_err_t lte_netif_tap_send(const uint8_t *ip, size_t len);
 
 #ifdef __cplusplus
 }

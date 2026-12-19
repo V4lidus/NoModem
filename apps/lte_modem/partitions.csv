@@ -1,0 +1,7 @@
+# 4 MB flash, one image. prach: the PRACH preamble made for the cell's settings (components/phy10/phy10_prach.c),
+# written only when they change, between radio steps (no capture running); app flashing leaves it alone.
+# Name,   Type, SubType, Offset,   Size
+nvs,      data, nvs,     0x9000,   0x6000,
+phy_init, data, phy,     0xf000,   0x1000,
+factory,  app,  factory, 0x10000,  0x3C0000,
+prach,    data, 0x40,    0x3D0000, 0x30000,

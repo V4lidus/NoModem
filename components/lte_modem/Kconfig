@@ -1,0 +1,41 @@
+menu "LTE modem (PPP on a UART)"
+
+    config LTE_MODEM_UART
+        int "UART port"
+        range 1 2
+        default 1
+        help
+            The UART that carries PPP to the host. The console stays on the USB-Serial-JTAG port.
+
+    config LTE_MODEM_TX_PIN
+        int "TX GPIO (to the host's RX)"
+        range 0 48
+        default 17
+
+    config LTE_MODEM_RX_PIN
+        int "RX GPIO (from the host's TX)"
+        range 0 48
+        default 18
+
+    config LTE_MODEM_RTS_PIN
+        int "RTS GPIO (to the host's CTS), -1: no flow control"
+        range -1 48
+        default -1
+        help
+            With RTS and CTS wired, neither side loses bytes when the other is busy. Recommended above
+            115200 baud; set both or neither.
+
+    config LTE_MODEM_CTS_PIN
+        int "CTS GPIO (from the host's RTS), -1: no flow control"
+        range -1 48
+        default -1
+
+    config LTE_MODEM_BAUD
+        int "Baud rate"
+        range 9600 3000000
+        default 921600
+        help
+            The LTE link carries far less than this; the rate only has to be one both ends support.
+            Use the same value in the host's pppd line (docs/modem.md).
+
+endmenu

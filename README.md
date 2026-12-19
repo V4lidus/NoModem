@@ -278,6 +278,7 @@ Step by step, with hardware, crystal and troubleshooting: **[Getting started](do
 - [Getting started](docs/getting-started.md): what to buy, build, flash, your cell, troubleshooting.
 - [How it works](docs/how-it-works.md): the parts and how a connection is set up.
 - [Sockets over LTE](docs/sockets.md): the API (`lte_netif_*`), events and limits for your own app.
+- [The board as a serial modem](docs/modem.md): PPP on a UART for another computer, mosh, SSH in WireGuard.
 - [Roadmap](docs/roadmap.md): what comes next.
 
 <details>
@@ -293,9 +294,10 @@ Step by step, with hardware, crystal and troubleshooting: **[Getting started](do
   2110-2200, 2350-2360 and 2620-2690 MHz (all or part of bands 2, 4, 23, 25, 30, 66, 70): untested. It names TDD
   cells but reads no more of them, may miss extended-CP cells (rare); operator and area details come from 10 MHz
   cells with 2 ports; weak cells may show without details.
-- **Links are short:** a link ends after about one minute (or 20 uplink packets); the library then connects
-  again by itself. Apps must expect lost packets and reconnects.
-- **Small packets:** MTU 80 bytes: keep UDP payloads to 52 bytes.
+- **Links are short:** a link ends after about one minute; the library then connects again by itself. Apps must
+  expect lost packets and reconnects.
+- **Small uplink packets:** MTU 256 bytes (80 to 256 in `menuconfig`): keep UDP payloads to 228 bytes. Downlink
+  packets may be up to 1500 bytes.
 - **The radio owns CPU core 1** while connected: run your tasks on core 0.
 - **SoftSIM in RAM only:** load the profile after every reset.
 </details>
@@ -308,7 +310,9 @@ Step by step, with hardware, crystal and troubleshooting: **[Getting started](do
 | `apps/cell_scan` | The cell scanner (receive only, no SIM): the default firmware |
 | `apps/lte_sockets` | Example: 10 MHz, DNS + UDP + TCP |
 | `apps/mhz20` | Test console for the 20 MHz cell |
+| `apps/lte_modem` | The board as a serial LTE modem: PPP on a UART for another computer ([guide](docs/modem.md)) |
 | `components/lte_netif` | The network interface: the only API an app needs |
+| `components/lte_modem` | PPP on a UART over the LTE link's pass-through (`apps/lte_modem`) |
 | `components/lte_ue` | LTE protocol stack (connection, session, NAS, RRC, PDCP, SoftSIM) |
 | `components/lte_phy` | LTE signal processing, shared |
 | `components/phy10` | LTE signal processing, 10 MHz |

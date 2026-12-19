@@ -1,0 +1,3 @@
+# The cabled, shielded lab only: the radio may transmit.
+# Used when LTE_MODEM_LAB=1 is in the environment at configure time (CMakeLists.txt).
+CONFIG_LTE_NETIF_ALLOW_TX=y

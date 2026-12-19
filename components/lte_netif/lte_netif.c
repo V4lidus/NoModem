@@ -80,6 +80,10 @@ static struct {
 	volatile bool silent;			/* the watch ended the link (radio task) */
 	uint8_t silent_run;			/* links in a row that it ended (radio task) */
 	bool made;				/* the last sign-in only made the preamble (radio task) */
+	/* Pass-through (lte_netif_set_tap): downlink packets go to tap, not lwIP; uplink comes from
+	 * lte_netif_tap_send, and lwIP's own output is dropped. */
+	lte_netif_tap_fn tap;
+	void *tap_arg;
 } lte;
 
 static portMUX_TYPE claim_mux = portMUX_INITIALIZER_UNLOCKED;
@@ -205,6 +209,7 @@ static bool link_silent(void)
 static err_t lte_output(struct netif *netif, struct pbuf *p, const ip4_addr_t *next_hop)
 {
 	(void)next_hop;	/* point to point: everything goes to the network */
+	if (lte.tap) return ERR_OK;	/* pass-through: the link carries only the tap's packets */
 	esp_netif_t *esp_netif = esp_netif_get_handle_from_netif_impl(netif);
 	if (!esp_netif) return ERR_IF;
 	if (p->next == NULL) return esp_netif_transmit(esp_netif, p->payload, p->len) == ESP_OK ? ERR_OK : ERR_MEM;
@@ -247,10 +252,11 @@ static const struct esp_netif_netstack_config lte_netstack = {
 
 /* Driver side */
 
+/* From the tcpip thread, or in pass-through from the tap's one task (lwIP's output is dropped then). */
 static esp_err_t lte_transmit(void *handle, void *buffer, size_t len)
 {
 	(void)handle;
-	static struct packet out;	/* the tcpip thread only */
+	static struct packet out;	/* one caller at a time (above) */
 	if (!lte.up || len > sizeof(out.ip) || !len) {
 		lte.stats.ul_drop++;
 		return ESP_OK;	/* no link, or too big: dropped as on a lossy link (lwIP retries) */
@@ -339,8 +345,14 @@ static void hold_dl(void *arg, const uint8_t *ip, size_t size)
 	lte.asked_at_dl = lte.asked;	/* the link answers */
 	lte.dl_at = xTaskGetTickCount();
 	lte.silent_run = 0;
-	if (esp_netif_receive(lte.netif, (void *)ip, size, NULL) == ESP_OK) lte.stats.dl++;
-	else lte.stats.dl_drop++;
+	if (lte.tap) {
+		lte.tap(lte.tap_arg, ip, size);
+		lte.stats.dl++;
+	} else if (esp_netif_receive(lte.netif, (void *)ip, size, NULL) == ESP_OK) {
+		lte.stats.dl++;
+	} else {
+		lte.stats.dl_drop++;
+	}
 }
 
 static bool hold_keep(void *arg)
@@ -632,4 +644,26 @@ void lte_netif_stop(esp_netif_t *netif)
 void lte_netif_stats(struct lte_netif_stats *out)
 {
 	if (out) *out = lte.stats;
+}
+
+/* Pass-through */
+
+esp_err_t lte_netif_set_tap(lte_netif_tap_fn tap, void *arg)
+{
+	if (!lte.netif) return ESP_ERR_INVALID_STATE;
+	if (!claim()) return ESP_ERR_INVALID_STATE;
+	lte.tap_arg = arg;
+	lte.tap = tap;
+	release();
+	return ESP_OK;
+}
+
+esp_err_t lte_netif_tap_send(const uint8_t *ip, size_t len)
+{
+	if (!lte.tap || !ip) return ESP_ERR_INVALID_STATE;
+	if (len > LTE_UE_HOLD_MTU) {
+		lte.stats.ul_drop++;
+		return ESP_ERR_INVALID_SIZE;
+	}
+	return lte_transmit(NULL, (void *)ip, len);
 }
