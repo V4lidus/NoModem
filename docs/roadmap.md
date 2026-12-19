@@ -23,7 +23,8 @@ antenna and a PC are enough.
 |---|---|
 | 20 MHz: DNS answered every time | in progress |
 | 20 MHz: sockets (needs a smaller memory footprint first) | |
-| Longer links (no reconnect every minute) | |
+| Longer links (no reconnect every minute): a held link's times are 16-bit ms after Msg4 (`lte_ue_priv.h`), so 60 s is near their limit; they need 32 bits, in the timing code throughout `lte_ue_session.c` | |
+| Uplink MTU above 256: blocks over 128 bytes (a 15-bit MAC L field, a larger PUSCH buffer in `lte_ue_setup.c`), then a larger BSR cap (`S3_LTE_BSR_CAP_BYTES`) | |
 | Faster uplink | |
 | Signing in without per-cell tables (use the scanner's any-cell tables) | |
 | IPv6 | |

@@ -70,6 +70,8 @@ static uint8_t tx_lcid(const struct s3_lte_srb1_tx *tx)
 
 static uint8_t short_bsr(unsigned lcg, size_t queued_bytes)
 {
+	/* Never ask for more than one block the S3 can build (S3_LTE_BSR_CAP_BYTES): the rest is reported again. */
+	if (queued_bytes > S3_LTE_BSR_CAP_BYTES) queued_bytes = S3_LTE_BSR_CAP_BYTES;
 	/* TS 36.321 table 6.1.3.1-1; the last level covers the largest SRB1 SDU plus its RLC header. */
 	static const uint8_t upper_bound[] = {0, 10, 12, 14, 17, 19, 22, 26, 31, 36,
 					     42, 49, 57, 67, 78, 91, 107, 125, 146};
@@ -82,12 +84,15 @@ static int srb1_segment(const struct s3_lte_srb1_segment *segment, uint8_t *out,
 			size_t block_size, unsigned retry_bytes, uint8_t buffer_status, uint8_t lcid)
 {
 	enum { short_bsr_lcid = 29, padding_lcid = 31 };
+	/* The SDU may span many blocks (a held link's packet, LTE_UE_HOLD_MTU); each AMD PDU stays within one
+	 * MAC SDU with a 7-bit L field. */
 	if (!segment || !segment->pdcp_pdu || !out || segment->offset >= segment->pdcp_size ||
-	    segment->pdcp_size > 127 - am_header || segment->sequence_number > 1023) {
+	    segment->pdcp_size > UINT16_MAX || segment->sequence_number > 1023) {
 		return -EINVAL;
 	}
 	size_t overhead = implicit_header + am_header + (buffer_status ? short_bsr_size : 0);
 	if (block_size <= overhead) return -ENOSPC;
+	if (block_size - overhead > 127 - am_header) return -EMSGSIZE;	/* blocks are at most 128 bytes */
 
 	size_t remaining = segment->pdcp_size - segment->offset;
 	size_t available = block_size - overhead;
@@ -274,8 +279,8 @@ static void retx_record(struct s3_lte_rlc_retx *r, const struct s3_lte_srb1_tb *
 {
 	unsigned k = (block->sequence - r->first_sn) & 1023U;
 	if (k != r->pdus || k >= S3_LTE_RLC_RETX_PDUS) return;
-	r->start[k] = (uint8_t)(r->base + block->offset);
-	r->start[k + 1] = (uint8_t)(r->base + block->offset + block->bytes);
+	r->start[k] = (uint16_t)(r->base + block->offset);
+	r->start[k + 1] = (uint16_t)(r->base + block->offset + block->bytes);
 	r->pdus = (uint8_t)(k + 1U);
 }
 
@@ -504,6 +509,7 @@ bool s3_lte_knock_due(unsigned stops, bool bearer, bool done, unsigned noseed_ru
 
 void s3_lte_session_start(struct s3_lte_session *s, unsigned queries, unsigned now)
 {
+	if (queries > S3_LTE_SESSION_MAX) queries = S3_LTE_SESSION_MAX;
 	*s = (struct s3_lte_session){.queries = (uint8_t)queries, .started = 1, .t0 = (uint16_t)now};
 	if (queries > 1) s->due = (uint16_t)(now + S3_LTE_SESSION_TICK_MS);
 }
@@ -523,14 +529,16 @@ enum s3_lte_session_do s3_lte_session_next(struct s3_lte_session *s, unsigned no
 	if (!answered && now < s->reply_to) return S3_LTE_SESSION_WAIT;
 	s->started++;
 	s->reply_to = 0;
-	s->due = s->started < s->queries ? (uint16_t)(s->t0 + s->started * S3_LTE_SESSION_TICK_MS) : 0;
+	/* No next slot past the end: its 16-bit time would wrap to an early, already due one. */
+	const unsigned due = (unsigned)s->t0 + s->started * (unsigned)S3_LTE_SESSION_TICK_MS;
+	s->due = s->started < s->queries && due < s3_lte_session_end(s) ? (uint16_t)due : 0;
 	return S3_LTE_SESSION_QUERY;
 }
 
 void s3_lte_session_sent(struct s3_lte_session *s, unsigned k, unsigned now)
 {
-	if (k >= s->started || (s->sent >> k) & 1U) return;
-	s->sent |= 1UL << k;
+	if (k >= s->started || k >= S3_LTE_SESSION_MAX || (s->sent[k / 32U] >> (k % 32U)) & 1U) return;
+	s->sent[k / 32U] |= 1UL << (k % 32U);
 	if (k + 1U == s->started) s->reply_to = (uint16_t)(now + S3_LTE_SESSION_REPLY_MS);
 }
 
@@ -674,7 +682,7 @@ void s3_lte_rlc_retx_carry(struct s3_lte_rlc_retx *r, unsigned next_sn, const ui
 	while (keep < r->pdus && r->start[keep] < r->base) keep++;
 	const unsigned n = r->pdus - keep;
 	const bool whole = n && ((r->first_sn + r->pdus) & 1023U) == next_sn && r->start[keep] == r->base &&
-			   r->start[r->pdus] == r->base + prev_size && r->base + prev_size < 256U;
+			   r->start[r->pdus] == r->base + prev_size && r->base + prev_size <= UINT16_MAX;
 	unsigned q = 0;
 	for (unsigned i = 0; i < r->queued; i++) {
 		if (whole && ((r->queue[i].sn - r->first_sn) & 1023U) >= keep) r->queue[q++] = r->queue[i];
@@ -687,12 +695,12 @@ void s3_lte_rlc_retx_carry(struct s3_lte_rlc_retx *r, unsigned next_sn, const ui
 		r->prev = NULL;
 		return;
 	}
-	for (unsigned i = 0; i <= n; i++) r->start[i] = (uint8_t)(r->start[keep + i] - r->base);
+	for (unsigned i = 0; i <= n; i++) r->start[i] = (uint16_t)(r->start[keep + i] - r->base);
 	memmove(r->count, r->count + keep, n);
 	memset(r->count + n, 0, sizeof(r->count) - n);
 	r->first_sn = (uint16_t)((r->first_sn + keep) & 1023U);
 	r->pdus = (uint8_t)n;
-	r->base = (uint8_t)prev_size;
+	r->base = (uint16_t)prev_size;
 	r->prev = prev;
 }
 

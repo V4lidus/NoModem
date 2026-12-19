@@ -244,7 +244,7 @@ int s3_lte_up_dns_query(struct s3_lte_up *up, const struct s3_lte_as_sec *as, co
 	int size = up_build(up, as, up->ul_pdu, name, id, sport, ip_id);
 	if (size < 0) return size;
 
-	up->ul_size = (uint8_t)size;
+	up->ul_size = (uint16_t)size;
 	up->dns_id = id;
 	up->sport = sport;
 	up->state = S3_LTE_UP_QUERY;
@@ -263,8 +263,8 @@ static void up_requeue(struct s3_lte_up *up, unsigned delta)
 }
 
 /* Query k starts: the resend record keeps query k - 1's PDUs and drops query k - 2's; else it restarts.
- * retx.start[] and base are uint8_t: two SDUs must fit 255 bytes. */
-_Static_assert(2 * S3_LTE_UP_UL_BYTES < 256, "two query SDUs exceed retx offsets");
+ * retx.start[] and base are uint16_t: two SDUs must fit 65535 bytes. */
+_Static_assert(2 * (S3_LTE_PDCP_DRB_HEADER + LTE_UE_HOLD_MTU) <= UINT16_MAX, "two SDUs exceed retx offsets");
 
 static void up_retx_next(struct s3_lte_up *up, const uint8_t *prev, unsigned prev_size)
 {
@@ -404,14 +404,14 @@ static int up_sink_take(struct s3_lte_up *up, const uint8_t *ip, size_t size)
 	up_sink(up_sink_arg, ip, size);
 	if (up->state != S3_LTE_UP_QUERY) return 0;
 	up->state = S3_LTE_UP_ANSWERED;
-	up->answered |= 1UL << up->query;
+	if (up->query < 32U) up->answered |= 1UL << up->query;	/* the record of the first 32 (held links have more) */
 	return 1;
 }
 
 static int up_ip_build(struct s3_lte_up *up, const struct s3_lte_as_sec *as, uint8_t *pdu, size_t capacity,
 		       const uint8_t *ip, size_t size)
 {
-	if (!size || size + S3_LTE_PDCP_DRB_HEADER > capacity || size + S3_LTE_PDCP_DRB_HEADER > UINT8_MAX) {
+	if (!size || size + S3_LTE_PDCP_DRB_HEADER > capacity || size + S3_LTE_PDCP_DRB_HEADER > UINT16_MAX) {
 		return -EMSGSIZE;
 	}
 	if (pdu + S3_LTE_PDCP_DRB_HEADER != ip) memmove(pdu + S3_LTE_PDCP_DRB_HEADER, ip, size);
@@ -430,7 +430,7 @@ int s3_lte_up_ip_first(struct s3_lte_up *up, const struct s3_lte_as_sec *as, uin
 	const int n = up_ip_build(up, as, pdu, capacity, ip, size);
 	if (n < 0) return n;
 
-	up->ul_size = (uint8_t)n;
+	up->ul_size = (uint16_t)n;
 	up->state = S3_LTE_UP_QUERY;
 	const uint16_t sequence = up->tx.next_sequence;
 	up->tx = (struct s3_lte_srb1_tx){
@@ -482,7 +482,7 @@ static int up_deliver(struct s3_lte_up *up, const struct s3_lte_as_sec *as, size
 	}
 	/* Query k's answer (DNS ID of query 0 + k): bit k of answered. */
 	const unsigned k = (uint16_t)(dns.id - up->dns_id);
-	if (k > up->query) return 0;
+	if (k > up->query || k >= 32U) return 0;
 	if (k == up->query ? up->state == S3_LTE_UP_ANSWERED : (up->answered >> k) & 1U) return 0;
 	up->answered |= 1UL << k;
 	if (k == up->query) up->state = S3_LTE_UP_ANSWERED;

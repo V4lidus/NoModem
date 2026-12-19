@@ -262,5 +262,5 @@ lte_ue_err_t lte_ue_hold(lte_ue_t *ue, const struct lte_ue_tower *tower, const s
 	return err;
 }
 
-_Static_assert((int)LTE_UE_HOLD_PACKETS == (int)S3_LTE_SESSION_MAX, "one packet per session query slot");
-_Static_assert((int)LTE_UE_HOLD_MTU + (int)S3_LTE_PDCP_DRB_HEADER <= UINT8_MAX, "the resend record's 8-bit offsets");
+_Static_assert((int)LTE_UE_HOLD_PACKETS <= (int)S3_LTE_SESSION_MAX, "one packet per session query slot");
+_Static_assert(2 * ((int)LTE_UE_HOLD_MTU + (int)S3_LTE_PDCP_DRB_HEADER) <= UINT16_MAX, "the resend record's 16-bit offsets");

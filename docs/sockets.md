@@ -97,9 +97,9 @@ after the next "got IP".
 | Topic | Limit |
 |---|---|
 | Cell | One: the 10 MHz cell the build is made for ([your cell](getting-started.md#your-cell)). Others are refused ("this tower type is not supported"). |
-| Packet size | MTU 80 bytes: keep UDP payloads to 52 bytes. lwIP cuts TCP data into 40-byte pieces. |
+| Packet size | Uplink MTU 256 bytes (`menuconfig`, 80 to 256): keep UDP payloads to 228 bytes. lwIP cuts TCP data into 216-byte pieces. Downlink packets up to 1500 bytes. |
 | Speed | A small packet takes 0.4 to 2 s to go up. |
-| Link life | About 60 s or 20 uplink packets, then a new sign-in (the address usually stays the same, don't rely on it). |
+| Link life | About 60 s, then a new sign-in (the address usually stays the same, don't rely on it). Uplink packets start at most every 0.5 s. |
 | Reliability | Expect lost packets: retry UDP; TCP retries by itself while the link lasts. |
 | IP | IPv4 only. |
 | CPU | The radio task owns core 1 during a sign-in and a link; run your tasks on core 0. |

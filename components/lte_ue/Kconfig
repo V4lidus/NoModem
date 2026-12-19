@@ -72,4 +72,25 @@ menu "LTE cell and board"
             Added to the uplink data's frequency correction. The uplink follows the downlink and the PLL's whole-kHz
             steps are taken into account, so 0 fits any board; only for a transmitter measured to be off.
 
+    config LTE_UE_HOLD_MTU
+        int "Held link: largest uplink IPv4 packet (bytes)"
+        range 80 256
+        default 256
+        help
+            The uplink MTU of a held link (lte_netif's interface MTU). Downlink packets may be up to 1500
+            bytes whatever this says. A packet is cut into RLC pieces that each fit one uplink block (at
+            most 128 bytes, the S3's PUSCH buffer), so a larger MTU means more pieces per packet, not
+            larger blocks. 256 lets a Linux host behind the board send whole TCP segments (Linux will not
+            make one smaller than 88 bytes) and leaves room for a WireGuard tunnel (60 bytes per packet).
+            80 is the value the first public firmware was measured with.
+
+    config LTE_UE_HOLD_SLOTS
+        int "Held link: uplink packets per link"
+        range 20 120
+        default 120
+        help
+            Packet k of a held link starts no earlier than 500 ms * k after the first, and a link lasts
+            about 60 s, so 120 slots means no count limit: only that pacing and the link's time remain.
+            20 is the value the first public firmware was measured with.
+
 endmenu

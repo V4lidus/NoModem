@@ -29,7 +29,7 @@ is hand-tuned and placed in fast internal RAM.
 | 5. Ask to connect | Send "RRC connection request" in that slot; the cell answers with the connection set-up. |
 | 6. Attach | NAS attach: the network checks the SIM (authentication with K/OPc), turns on encryption and integrity, and gives an IP address and a DNS server. |
 | 7. Link | Packets flow: every 1 ms the S3 checks whether the cell has data or an uplink slot for it, receives data, acknowledges it, and sends queued packets. |
-| 8. End | After about 60 s, 20 uplink packets, or silence, the link ends; `lte_netif` signs in again by itself. |
+| 8. End | After about 60 s, or silence, the link ends; `lte_netif` signs in again by itself. |
 
 A failed step just ends that try; the next try starts at once (with a pause after 10 failures in a row).
 

@@ -54,8 +54,10 @@ enum { S3_LTE_SRB1_CONTROL_BYTES = 8 };
  * s3_lte_srb1_prepare() sends the queue after a pending control PDU and before new data: whole PDUs (RF = 0)
  * or segments cut to the grant (RF = 1), P = 1 on the block that empties the queue. */
 enum {
-	/* AMD PDUs kept: one SDU's, or a DRB session's previous and current query's. */
-	S3_LTE_RLC_RETX_PDUS = 40,
+	/* AMD PDUs kept: one SDU's, or a DRB session's previous and current query's. A held link's packet (up to
+	 * LTE_UE_HOLD_MTU + 2 PDCP bytes) is cut to the grants: about 3 pieces at the grants a capped BSR asks for
+	 * (S3_LTE_BSR_CAP_BYTES), many more at 7-byte seed grants. A piece past the record cannot be resent by RLC. */
+	S3_LTE_RLC_RETX_PDUS = 160,
 	S3_LTE_RLC_RETX_QUEUE = 4,	/* NACKed PDUs or byte ranges waiting */
 	S3_LTE_RLC_RETX_LOG = 4,	/* log rows ("RLC resend" lines) */
 	S3_LTE_RLC_MAX_RETX = 4,	/* retransmissions of one AMD PDU (maxRetxThreshold here) */
@@ -85,9 +87,9 @@ struct s3_lte_rlc_retx {
 	uint16_t debit;		/* bytes taken off tx->acknowledged while armed */
 	uint16_t status_at;	/* after_msg4 + 1 of the last STATUS that queued a NACK, 0 none */
 	/* DRB session: PDUs starting below base belong to the previous SDU (prev); start[] is relative to base. */
-	uint8_t base;
+	uint16_t base;
 	const uint8_t *prev;
-	uint8_t start[S3_LTE_RLC_RETX_PDUS + 1];	/* PDCP offset where PDU k began; start[pdus]: end */
+	uint16_t start[S3_LTE_RLC_RETX_PDUS + 1];	/* PDCP offset where PDU k began; start[pdus]: end */
 	uint8_t count[S3_LTE_RLC_RETX_PDUS];		/* retransmissions queued per PDU */
 	struct { uint16_t sn; uint8_t so, end, log; } queue[S3_LTE_RLC_RETX_QUEUE];	/* bytes so..end-1 */
 	struct s3_lte_rlc_retx_log log[S3_LTE_RLC_RETX_LOG];
@@ -161,11 +163,12 @@ bool s3_lte_knock_left(unsigned stops, unsigned after_msg4, unsigned window);
 bool s3_lte_knock_due(unsigned stops, bool bearer, bool done, unsigned noseed_run,
 		      unsigned answer_at, unsigned after_msg4, unsigned window);
 
-/* A session of up to S3_LTE_SESSION_MAX DNS queries on one bearer: query j is due at t0 + TICK * j and starts
- * once the previous one is sent and answered, or REPLY_MS after it was sent. Ends at s3_lte_session_end.
+/* A session of up to S3_LTE_SESSION_MAX queries (a held link's uplink packets) on one bearer: query j is due at
+ * t0 + TICK * j and starts once the previous one is sent and answered, or REPLY_MS after it was sent. Ends at
+ * s3_lte_session_end. MAX is the record's room: a hold of S3_LTE_HOLD_END_MS has at most END / TICK slots.
  * Pure: no radio, no log. */
 enum {
-	S3_LTE_SESSION_MAX = 20, S3_LTE_SESSION_TICK_MS = 500, S3_LTE_SESSION_REPLY_MS = 160,
+	S3_LTE_SESSION_MAX = 120, S3_LTE_SESSION_TICK_MS = 500, S3_LTE_SESSION_REPLY_MS = 160,
 	S3_LTE_SESSION_MS = 10000, S3_LTE_SESSION_END_MAX = 15500,
 	/* Hold mode: the link's end, ms after Msg4 (uint16 ms). */
 	S3_LTE_HOLD_END_MS = 60000,
@@ -177,7 +180,7 @@ struct s3_lte_session {
 	/* query 0's start; the next tick, 0 none; the current query's listen end, 0 not fully sent */
 	uint16_t t0, due, reply_to;
 	uint16_t end;	/* 0: t0 + S3_LTE_SESSION_MS (at most S3_LTE_SESSION_END_MAX); else this end (hold mode) */
-	uint32_t sent;	/* bit k: query k fully sent */
+	uint32_t sent[(S3_LTE_SESSION_MAX + 31) / 32];	/* bit k: query k fully sent */
 };
 void s3_lte_session_start(struct s3_lte_session *s, unsigned queries, unsigned now);
 /* The session's end, ms after Msg4: MIN(t0 + S3_LTE_SESSION_MS, S3_LTE_SESSION_END_MAX), or s->end when set. */
@@ -198,6 +201,11 @@ int s3_lte_knock_anchor(uint64_t *msg4_cycle, unsigned msg4_subframe, uint64_t r
 /* SR occasion: add period cycles to *target until it leads now by lead. Returns the periods added. */
 unsigned s3_lte_sr_skip(uint64_t *target, uint64_t now, uint32_t lead, uint32_t period);
 enum { S3_LTE_WINDOW_MAX = 13000 };
+/* Largest buffer size a short BSR reports (36.321 table 6.1.3.1-1, index 15: up to 91 bytes). The eNodeB sizes its
+ * grant to the BSR; a block over 128 bytes cannot be built (lte_ue_setup.c, the 7-bit MAC L field), so a larger
+ * packet is reported as this much and asked for again block by block. It is the largest report an 80-byte
+ * packet ever made, so links with small packets see the same grants as before. */
+enum { S3_LTE_BSR_CAP_BYTES = 91 };
 /* Control-only block with the short BSR alone: srsENB adds 256 bytes per DRB block without a BSR, so its
  * grants never stop by themselves. */
 enum { S3_LTE_BSR_ONLY = 127 };

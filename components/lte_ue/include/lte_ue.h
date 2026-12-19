@@ -130,7 +130,7 @@ const char *lte_ue_err_text(lte_ue_err_t err);
 
 /*
  * lte_ue_hold: a held link carrying IPv4 packets each way (lte_netif puts lwIP on top).
- * Signs in, then keeps the link up to LTE_UE_HOLD_PACKETS uplink packets, until about 60 s after Msg4
+ * Signs in, then keeps the link up for up to LTE_UE_HOLD_PACKETS uplink packets, until about 60 s after Msg4
  * (S3_LTE_HOLD_END_MS) or lost. Blocks on the radio task; callbacks run there between radio passes: keep them
  * short and never block.
  *  - up: the bearer is up: our IPv4 address and DNS server (once per try that reaches a bearer).
@@ -139,9 +139,11 @@ const char *lte_ue_err_text(lte_ue_err_t err);
  *  - keep (optional): false ends the link at the next listen pass.
  */
 enum {
-	/* largest uplink IPv4 packet: two in flight must fit the resend record (40 AMD PDUs, 8-bit offsets) */
-	LTE_UE_HOLD_MTU = 80,
-	LTE_UE_HOLD_PACKETS = 20,	/* uplink packets per link (the session record) */
+	/* largest uplink IPv4 packet (menuconfig, 80..256): two in flight must fit the resend record
+	 * (S3_LTE_RLC_RETX_PDUS AMD PDUs, 16-bit offsets) */
+	LTE_UE_HOLD_MTU = CONFIG_LTE_UE_HOLD_MTU,
+	/* uplink packets per link: one per session slot, at most one slot per 500 ms (menuconfig, 20..120) */
+	LTE_UE_HOLD_PACKETS = CONFIG_LTE_UE_HOLD_SLOTS,
 };
 
 struct lte_ue_hold {

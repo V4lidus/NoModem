@@ -6,6 +6,7 @@
  * DRB (TS 36.323 6.2.3, 12-bit SN, 128-EEA2, BEARER = DRB id - 1, TS 33.401 B.1.3) and the DRB's RLC AM
  * entities. Pure logic, caller-owned state; keys stay in s3_lte_as_sec. */
 
+#include "lte_ue.h"
 #include "s3_lte_attach.h"
 #include "s3_lte_nas.h"
 
@@ -153,7 +154,7 @@ struct s3_lte_up {
 	uint8_t ue_ip[4], dns_ip[4];
 	uint32_t ul_count, dl_count;	/* Next PDCP COUNT each way */
 	uint16_t dns_id, sport;
-	uint8_t ul_size;	/* PDCP PDU bytes in ul_pdu */
+	uint16_t ul_size;	/* PDCP PDU bytes of the first packet (ul_pdu, or the held link's slot) */
 	bool held;		/* Hold mode (s3_softsim_hold_first): s3_lte_up_watching, the open-SDU NACK */
 	/* Session: the fields above are query 0's. answered: bit k, query k's answer arrived; holes: NACKs of PDUs no
 	 * longer kept; heard: DRB PDUs received when the current query started. */
@@ -262,7 +263,7 @@ static inline unsigned s3_lte_up_next_aim(unsigned delta, unsigned base, unsigne
 }
 
 /* Hold mode (lte_ue.h, lte_ue_hold): packet k of a held link takes query k's slot. s3_lte_up_ip_next copies the IP
- * packet behind the PDCP header (at most UINT8_MAX - 2 bytes). With a sink, every DL IP packet goes to it and
+ * packet behind the PDCP header (at most LTE_UE_HOLD_MTU bytes, the caller's slot). With a sink, every DL IP packet goes to it and
  * the first after packet k marks k answered. NULL sink: DNS only. */
 typedef void (*s3_lte_up_sink_fn)(void *arg, const uint8_t *ip, size_t size);
 void s3_lte_up_set_sink(s3_lte_up_sink_fn sink, void *arg);
